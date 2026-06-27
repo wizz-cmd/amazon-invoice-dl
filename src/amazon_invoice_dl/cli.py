@@ -27,6 +27,7 @@ import warnings
 from pathlib import Path
 from datetime import date, datetime
 
+import pyotp
 from tqdm import tqdm
 
 from amazon_invoice_dl.period import PeriodParseError, parse_period
@@ -43,6 +44,22 @@ except ImportError:
 def human_delay(min_s=1.5, max_s=4.0):
     """Random delay to mimic human behavior."""
     time.sleep(random.uniform(min_s, max_s))
+
+
+def _totp_code(secret):
+    """Compute the current TOTP/OTP code from a secret.
+
+    Accepts either a raw base32 seed or a full ``otpauth://`` provisioning URI.
+    Returns the 6-digit code as a string, or ``None`` if no secret was given.
+    """
+    if not secret:
+        return None
+    secret = secret.strip()
+    if secret.startswith("otpauth://"):
+        sec = pyotp.parse_uri(secret).secret
+    else:
+        sec = secret
+    return pyotp.TOTP(sec).now()
 
 
 def load_env_file():
@@ -74,6 +91,15 @@ def parse_args():
     )
     p.add_argument("--email", default=os.environ.get("AMAZON_EMAIL", ""))
     p.add_argument("--password", default=os.environ.get("AMAZON_PASSWORD", ""))
+    p.add_argument(
+        "--totp-secret",
+        dest="totp_secret",
+        default=os.environ.get("AMAZON_TOTP_SECRET", ""),
+        help=(
+            "TOTP seed (base32 or otpauth:// URI) for headless-autonomous 2FA. "
+            "Can also be set via AMAZON_TOTP_SECRET."
+        ),
+    )
     p.add_argument(
         "--period",
         "-p",
@@ -145,8 +171,14 @@ def resolve_period(args):
     return parse_period(None)
 
 
-def login(page, email, password):
-    """Log into Amazon.de. Handles 2FA by waiting for user."""
+def login(page, email, password, totp_secret=""):
+    """Log into Amazon.de.
+
+    With ``totp_secret`` set, 2FA is solved autonomously by computing the OTP
+    code from the seed (enables ``--headless`` operation). Without it, the
+    function falls back to waiting for the user to complete the challenge in
+    the visible browser window.
+    """
     print("→ Navigating to Amazon.de login...")
     page.goto("https://www.amazon.de/gp/css/order-history?ref_=nav_orders_first")
     human_delay(2, 4)
@@ -175,6 +207,36 @@ def login(page, email, password):
         sign_in = page.locator('input#signInSubmit, input[type="submit"]').first
         sign_in.click()
         human_delay(2, 4)
+
+    # OTP / 2FA autofill — only when a TOTP seed was provided
+    otp_field = page.locator('input[name="otpCode"], input#auth-mfa-otpcode')
+    if totp_secret and otp_field.first.is_visible():
+        code = _totp_code(totp_secret)
+        if code:
+            print("→ Entering 2FA code from TOTP seed...")
+            human_delay(0.5, 1.5)
+            otp_field.first.fill(code)
+
+            # Tick "remember this device" to reduce future 2FA prompts
+            remember = page.locator('input[name="rememberDevice"]')
+            if remember.count() > 0 and remember.first.is_visible():
+                try:
+                    remember.first.check()
+                except Exception:
+                    pass
+
+            human_delay(0.5, 1)
+            otp_submit = page.locator(
+                "input#auth-signin-button, "
+                '#auth-mfa-form input[type="submit"], '
+                'input[type="submit"]'
+            )
+            for i in range(otp_submit.count()):
+                btn = otp_submit.nth(i)
+                if btn.is_visible():
+                    btn.click()
+                    break
+            human_delay(2, 4)
 
     # 2FA / CAPTCHA check — wait for user
     for _ in range(60):  # 5 min max
@@ -373,6 +435,7 @@ def main():
 
     email = args.email or os.environ.get("AMAZON_EMAIL", "")
     password = args.password or os.environ.get("AMAZON_PASSWORD", "")
+    totp_secret = args.totp_secret or os.environ.get("AMAZON_TOTP_SECRET", "")
 
     if not email or not password:
         print(
@@ -416,7 +479,7 @@ def main():
         """)
         page = context.new_page()
 
-        if not login(page, email, password):
+        if not login(page, email, password, totp_secret):
             browser.close()
             sys.exit(1)
 

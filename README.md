@@ -2,7 +2,7 @@
 
 Download all invoices from your Amazon.de account as PDF files.
 
-Uses Playwright (Chromium) with human-like delays and stealth mode. Supports 2FA — a browser window opens for you to complete the challenge.
+Uses Playwright (Chromium) with human-like delays and stealth mode. Supports 2FA — either interactively (a browser window opens for you to complete the challenge) or fully autonomously via a TOTP seed (`--totp-secret`), which enables headless operation.
 
 ## Installation
 
@@ -58,9 +58,30 @@ amazon-invoice-dl --period 2024-06..2024-12
 # Custom output directory
 amazon-invoice-dl --output-dir ~/Documents/amazon-invoices
 
-# Headless mode (only works without 2FA)
-amazon-invoice-dl --headless
+# Headless mode (requires a TOTP seed if your account uses 2FA)
+amazon-invoice-dl --headless --totp-secret JBSWY3DPEHPK3PXP
 ```
+
+### Headless-autonomous 2FA (TOTP)
+
+If your Amazon account uses an authenticator app (TOTP), pass the seed and the
+tool computes the one-time code itself — no manual entry, no visible browser:
+
+```bash
+amazon-invoice-dl --headless --totp-secret 'JBSWY3DPEHPK3PXP' --period 2024
+```
+
+The seed may be a raw base32 string or a full `otpauth://` provisioning URI
+(the value behind the QR code Amazon shows when you set up the authenticator).
+It can also be supplied via the `AMAZON_TOTP_SECRET` environment variable or a
+`.env` file. The tool stays credential-agnostic: the seed is only read from the
+flag/env and is never stored.
+
+When the device-trust prompt appears the tool ticks "remember this device" to
+reduce how often 2FA is requested on subsequent runs.
+
+Without `--totp-secret`, 2FA behaviour is unchanged: a visible browser window
+opens and waits for you to complete the challenge manually.
 
 > **Note:** The `--year`, `--start-year`, and `--date-range` flags still work but are deprecated.
 > Use `--period` instead.
@@ -72,6 +93,7 @@ Instead of passing `--email` and `--password`, set environment variables or crea
 ```bash
 AMAZON_EMAIL=you@example.com
 AMAZON_PASSWORD=hunter2
+AMAZON_TOTP_SECRET=JBSWY3DPEHPK3PXP   # optional, for headless-autonomous 2FA
 ```
 
 The tool looks for `.env` in the current directory and up to 3 parent directories.
@@ -98,6 +120,7 @@ Already-downloaded invoices are skipped automatically (idempotent).
 
 - **Login** — automatischer Login auf Amazon.de mit E-Mail und Passwort
 - **2FA / CAPTCHA** — Browser-Fenster öffnet sich, User löst die Challenge manuell
+- **Headless-autonome 2FA** — mit `--totp-secret` (base32-Seed oder `otpauth://`-URI, auch via `AMAZON_TOTP_SECRET`) berechnet das Tool den OTP-Code selbst und füllt ihn ein; ermöglicht vollautomatischen `--headless`-Betrieb
 - **Perioden-Filter** — hledger-style `--period`-Flag für Jahr, Monat, Quartal, Halbjahr, Bereiche
 - **Pagination** — iteriert alle Bestellseiten eines Jahres automatisch durch
 - **Retry bei Timeout** — Seitennavigation wird bei Timeout einmalig wiederholt

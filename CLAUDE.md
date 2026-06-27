@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-CLI tool to download all invoices from Amazon.de as PDF files. Uses Playwright (Chromium) with stealth mode and human-like delays. Supports 2FA via visible browser window.
+CLI tool to download all invoices from Amazon.de as PDF files. Uses Playwright (Chromium) with stealth mode and human-like delays. Supports 2FA via visible browser window, or fully autonomously via a TOTP seed (`--totp-secret`) for headless operation.
 
 **Repo:** https://github.com/wizz-cmd/amazon-invoice-dl
 **License:** MIT | **Language:** Python 3.9+ | **Build:** hatchling
@@ -18,7 +18,12 @@ Single-module CLI tool:
 ## How It Works
 
 1. Launch Chromium via Playwright (visible by default for 2FA)
-2. Login to Amazon.de (email → password → wait for 2FA if needed)
+2. Login to Amazon.de (email → password → 2FA). With `--totp-secret`
+   (base32 seed or `otpauth://` URI, also `AMAZON_TOTP_SECRET`) the OTP code is
+   computed via `pyotp` and entered automatically — this enables `--headless`.
+   Without a seed it falls back to waiting for manual entry in the browser.
+   The tool stays credential-agnostic: the seed is only read from flag/env,
+   never persisted.
 3. Iterate order history pages per year, extract order IDs via regex
 4. For each order: navigate to print invoice URL, `page.pdf()` to save
 5. Filenames: `YYYYMMDD_AMOUNT_amazon_ORDER-ID.pdf`
