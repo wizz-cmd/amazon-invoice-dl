@@ -198,6 +198,15 @@ def login(page, email, password, totp_secret=""):
         cont_btn.click()
         human_delay(1.5, 3)
 
+    # Passkey-first flow (/ax/claim/auth, since 2026): Amazon offers the passkey
+    # first and hides the password behind a link. Switch to the password
+    # challenge; the href parameter is stabler than the localized button text.
+    pw_switch = page.locator('a[href*="selectedChallengeType=password"]')
+    if pw_switch.count() > 0 and pw_switch.first.is_visible():
+        print("→ Passkey page — switching to password...")
+        pw_switch.first.click()
+        human_delay(1.5, 3)
+
     # Password
     pw_field = page.locator('input[name="password"], input#ap_password')
     if pw_field.is_visible():
