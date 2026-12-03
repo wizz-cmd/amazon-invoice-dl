@@ -240,10 +240,14 @@ def login(page, email, password, totp_secret=""):
                 '#auth-mfa-form input[type="submit"], '
                 'input[type="submit"]'
             )
+            # no_wait_after: since 2026-12 the navigation after the MFA submit
+            # never reaches "finished" for Playwright, and the click itself
+            # timed out after 30 s although Amazon had accepted it. Whether the
+            # login succeeded is decided by the nav-bar check below, not here.
             for i in range(otp_submit.count()):
                 btn = otp_submit.nth(i)
                 if btn.is_visible():
-                    btn.click()
+                    btn.click(no_wait_after=True)
                     break
             human_delay(2, 4)
 
@@ -265,7 +269,29 @@ def login(page, email, password, totp_secret=""):
         time.sleep(5)
 
     print("❌ Login timed out after 5 minutes")
+    _dump_login_page(page)
     return False
+
+
+def _dump_login_page(page):
+    """Save a screenshot and the HTML of the stuck login page for diagnosis.
+
+    Only when ``AIDL_DEBUG_DIR`` is set. The HTML contains the account's
+    e-mail address, so the files stay local and the caller deletes them
+    after reading.
+    """
+    debug_dir = os.environ.get("AIDL_DEBUG_DIR")
+    if not debug_dir:
+        return
+    try:
+        out = Path(debug_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        page.screenshot(path=str(out / f"login-{stamp}.png"), full_page=True)
+        (out / f"login-{stamp}.html").write_text(page.content(), encoding="utf-8")
+        print(f"  [debug] login page saved to {out}")
+    except Exception as exc:  # diagnosis must never mask the login failure
+        print(f"  [debug] could not save login page: {exc}")
 
 
 def get_order_years_filter(page, start_date, end_date):

@@ -98,6 +98,12 @@ AMAZON_TOTP_SECRET=JBSWY3DPEHPK3PXP   # optional, for headless-autonomous 2FA
 
 The tool looks for `.env` in the current directory and up to 3 parent directories.
 
+### Diagnosing a stuck login
+
+Set `AIDL_DEBUG_DIR=/some/dir` and a login that times out saves a screenshot and the
+HTML of the page it got stuck on there. The HTML contains your e-mail address, so
+delete the files after reading them.
+
 ## Output
 
 PDFs are saved as:
