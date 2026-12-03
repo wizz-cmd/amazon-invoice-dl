@@ -181,8 +181,8 @@ def _log_failed_navigation(request):
     cut off before printing.
     """
     try:
-        if not request.is_navigation_request():
-            return
+        if not request.is_navigation_request() or request.frame.parent_frame is not None:
+            return  # sub-frame navigations (ads, tracking) are noise
         url = request.url.split("?", 1)[0]
         print(f"  [debug] navigation failed: {url[:120]} ({request.failure})")
     except Exception:
