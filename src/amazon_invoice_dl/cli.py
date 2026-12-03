@@ -171,6 +171,24 @@ def resolve_period(args):
     return parse_period(None)
 
 
+ORDER_HISTORY_URL = "https://www.amazon.de/gp/css/order-history?ref_=nav_orders_first"
+
+
+def _log_failed_navigation(request):
+    """Print failed main-frame navigations (host and path only, no query).
+
+    The query of Amazon's sign-in redirects can carry account data, so it is
+    cut off before printing.
+    """
+    try:
+        if not request.is_navigation_request():
+            return
+        url = request.url.split("?", 1)[0]
+        print(f"  [debug] navigation failed: {url[:120]} ({request.failure})")
+    except Exception:
+        pass
+
+
 def login(page, email, password, totp_secret=""):
     """Log into Amazon.de.
 
@@ -180,7 +198,8 @@ def login(page, email, password, totp_secret=""):
     the visible browser window.
     """
     print("→ Navigating to Amazon.de login...")
-    page.goto("https://www.amazon.de/gp/css/order-history?ref_=nav_orders_first")
+    page.on("requestfailed", _log_failed_navigation)
+    page.goto(ORDER_HISTORY_URL)
     human_delay(2, 4)
 
     # Check if already logged in
@@ -252,10 +271,22 @@ def login(page, email, password, totp_secret=""):
             human_delay(2, 4)
 
     # 2FA / CAPTCHA check — wait for user
+    recoveries = 0
     for _ in range(60):  # 5 min max
         try:
             url = page.url
             print(f"  [debug] URL: {url[:80]}")
+
+            # Since 2026-12-03 the redirect after the MFA submit ends on a
+            # Chrome network-error page although the code was accepted. The
+            # session cookies are set by then, so loading the order history
+            # again completes the login. At most twice, then give up.
+            if url.startswith("chrome-error://") and recoveries < 2:
+                recoveries += 1
+                print("→ Error page after 2FA — reloading order history...")
+                page.goto(ORDER_HISTORY_URL)
+                human_delay(2, 4)
+                continue
 
             # Primary check: look for Amazon nav bar elements that only appear when logged in
             nav = page.locator("#nav-link-accountList, #nav-orders, #nav-item-signout")
